@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Line Drawer</title>
+<style>
+  body { font-family: sans-serif; margin: 16px; background: #f4f4f4; }
+  #controls { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+  canvas { background: #fff; border: 1px solid #ccc; max-width: 100%; }
+</style>
+</head>
+<body>
+<div id="controls">
+  <input type="file" id="file" accept=".json">
+  <label>Speed (lines/frame):
+    <input type="range" id="speed" min="1" max="200" value="5">
+    <span id="speedVal">5</span>
+  </label>
+  <button id="start">Start</button>
+  <button id="pause">Pause</button>
+  <span id="status">Load output.json</span>
+</div>
+<canvas id="canvas" width="1000" height="800"></canvas>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const speed = document.getElementById('speed');
+const speedVal = document.getElementById('speedVal');
+const status = document.getElementById('status');
+
+let lines = [], index = 0, running = false, transform = null;
+
+speed.oninput = () => speedVal.textContent = speed.value;
+
+function setLines(data) {
+  lines = data.filter(l => Array.isArray(l) && l.length > 1);
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const l of lines) for (const [x, y] of l) {
+    if (x < minX) minX = x; if (x > maxX) maxX = x;
+    if (y < minY) minY = y; if (y > maxY) maxY = y;
+  }
+  const pad = 10;
+  const w = maxX - minX || 1, h = maxY - minY || 1;
+  const scale = Math.min(1000 / w, 1000 / h);
+  canvas.width = Math.ceil(w * scale) + pad * 2;
+  canvas.height = Math.ceil(h * scale) + pad * 2;
+  transform = (x, y) => [(x - minX) * scale + pad, (y - minY) * scale + pad];
+  reset();
+  status.textContent = `Loaded ${lines.length} lines`;
+}
+
+function reset() {
+  index = 0;
+  running = false;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+}
+
+function drawLine(line) {
+  ctx.beginPath();
+  const [sx, sy] = transform(...line[0]);
+  ctx.moveTo(sx, sy);
+  for (let i = 1; i < line.length; i++) {
+    ctx.lineTo(...transform(...line[i]));
+  }
+  ctx.stroke();
+}
+
+function step() {
+  if (!running) return;
+  const n = +speed.value;
+  for (let i = 0; i < n && index < lines.length; i++) drawLine(lines[index++]);
+  status.textContent = `${index} / ${lines.length}`;
+  if (index < lines.length) requestAnimationFrame(step);
+  else running = false;
+}
+
+document.getElementById('start').onclick = () => {
+  if (!lines.length) return;
+  if (index >= lines.length) reset();
+  ctx.strokeStyle = '#000';
+  ctx.lineWidth = 1;
+  if (!running) { running = true; requestAnimationFrame(step); }
+};
+document.getElementById('pause').onclick = () => running = false;
+
+document.getElementById('file').onchange = e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  f.text().then(t => setLines(JSON.parse(t))).catch(err => status.textContent = 'Error: ' + err.message);
+};
+
+// Works when served over http; browsers block fetch on file://
+fetch('output.json').then(r => r.json()).then(setLines).catch(() => {});
+</script>
+</body>
+</html>
